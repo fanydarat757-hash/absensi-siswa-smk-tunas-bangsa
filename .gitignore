@@ -23,3 +23,8 @@
 Thumbs.db
 .vscode/
 .idea/
+
+# Local docs / helper files
+AKSES_LOGIN.html
+AKSES_LOGIN.md
+MANUAL_BOOK_ABSENSI_SMK_TB.docx
