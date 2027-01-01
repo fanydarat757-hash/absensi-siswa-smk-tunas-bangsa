@@ -1,6 +1,10 @@
 <?php
 
 if (getenv('VERCEL')) {
+    // Prevent Symfony/Laravel from stripping '/api' when SCRIPT_NAME is '/api/index.php'
+    $_SERVER['SCRIPT_NAME'] = '/index.php';
+    $_SERVER['PHP_SELF'] = '/index.php';
+
     $tmpStorage = '/tmp/storage';
     foreach ([
         $tmpStorage,
@@ -37,8 +41,13 @@ if (getenv('VERCEL')) {
         $_ENV['DB_URL'] = $externalUrl;
     } elseif (! getenv('DB_HOST')) {
         $sqlitePath = '/tmp/database.sqlite';
-        if (! file_exists($sqlitePath)) {
-            touch($sqlitePath);
+        $seedPath = __DIR__ . '/../database/vercel_seed.sqlite';
+        if (! file_exists($sqlitePath) || filesize($sqlitePath) === 0) {
+            if (file_exists($seedPath)) {
+                @copy($seedPath, $sqlitePath);
+            } else {
+                @touch($sqlitePath);
+            }
         }
         putenv('DB_CONNECTION=sqlite');
         putenv("DB_DATABASE={$sqlitePath}");
@@ -49,24 +58,7 @@ if (getenv('VERCEL')) {
 
 require __DIR__ . '/../vendor/autoload.php';
 
-if (getenv('VERCEL') && getenv('DB_CONNECTION') === 'sqlite') {
-    try {
-        $pdo = new PDO('sqlite:/tmp/database.sqlite');
-        $res = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='users'");
-        if (! $res || ! $res->fetch()) {
-            $consoleApp = require __DIR__ . '/../bootstrap/app.php';
-            $consoleApp->useStoragePath('/tmp/storage');
-            $kernel = $consoleApp->make(Illuminate\Contracts\Console\Kernel::class);
-            $kernel->call('migrate', ['--force' => true]);
-            $kernel->call('db:seed', ['--force' => true]);
-            unset($consoleApp, $kernel);
-        }
-    } catch (Throwable $e) {
-        error_log('VERCEL_MIGRATE_ERR: ' . $e->getMessage());
-    }
-}
-
-$app = require __DIR__ . '/../bootstrap/app.php';
+$app = require_once __DIR__ . '/../bootstrap/app.php';
 
 if (getenv('VERCEL')) {
     $app->useStoragePath('/tmp/storage');
