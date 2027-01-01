@@ -39,6 +39,8 @@ if (getenv('VERCEL')) {
         putenv("DB_URL={$externalUrl}");
         $_ENV['DB_CONNECTION'] = 'pgsql';
         $_ENV['DB_URL'] = $externalUrl;
+        $_SERVER['DB_CONNECTION'] = 'pgsql';
+        $_SERVER['DB_URL'] = $externalUrl;
     } elseif (! getenv('DB_HOST')) {
         $sqlitePath = '/tmp/database.sqlite';
         $seedPath = __DIR__ . '/../database/vercel_seed.sqlite';
@@ -58,7 +60,31 @@ if (getenv('VERCEL')) {
 
 require __DIR__ . '/../vendor/autoload.php';
 
-$app = require_once __DIR__ . '/../bootstrap/app.php';
+if (getenv('VERCEL') && getenv('DB_CONNECTION') === 'pgsql' && getenv('DB_URL')) {
+    try {
+        $parts = parse_url(getenv('DB_URL'));
+        $host = $parts['host'] ?? '';
+        $port = $parts['port'] ?? 5432;
+        $dbname = ltrim($parts['path'] ?? '/postgres', '/');
+        $user = isset($parts['user']) ? urldecode($parts['user']) : '';
+        $pass = isset($parts['pass']) ? urldecode($parts['pass']) : '';
+        $dsn = "pgsql:host={$host};port={$port};dbname={$dbname};sslmode=require";
+        $pdo = new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $exists = $pdo->query("SELECT to_regclass('public.users')")->fetchColumn();
+        if (! $exists) {
+            $consoleApp = require __DIR__ . '/../bootstrap/app.php';
+            $consoleApp->useStoragePath('/tmp/storage');
+            $kernel = $consoleApp->make(Illuminate\Contracts\Console\Kernel::class);
+            $kernel->call('migrate', ['--force' => true]);
+            $kernel->call('db:seed', ['--force' => true]);
+            unset($consoleApp, $kernel);
+        }
+    } catch (Throwable $e) {
+        error_log('VERCEL_PGSQL_INIT_ERR: ' . $e->getMessage());
+    }
+}
+
+$app = require __DIR__ . '/../bootstrap/app.php';
 
 if (getenv('VERCEL')) {
     $app->useStoragePath('/tmp/storage');
