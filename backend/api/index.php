@@ -16,9 +16,22 @@ if (getenv('VERCEL')) {
         }
     }
 
+    foreach ([
+        'APP_STORAGE' => $tmpStorage,
+        'VIEW_COMPILED_PATH' => $tmpStorage . '/framework/views',
+        'APP_SERVICES_CACHE' => $tmpStorage . '/services.php',
+        'APP_PACKAGES_CACHE' => $tmpStorage . '/packages.php',
+        'APP_CONFIG_CACHE' => $tmpStorage . '/config.php',
+        'APP_ROUTES_CACHE' => $tmpStorage . '/routes.php',
+    ] as $k => $v) {
+        putenv("{$k}={$v}");
+        $_ENV[$k] = $v;
+        $_SERVER[$k] = $v;
+    }
+
     $externalUrl = getenv('POSTGRES_URL') ?: (getenv('DATABASE_URL') ?: getenv('DB_URL'));
     if ($externalUrl) {
-        putenv("DB_CONNECTION=pgsql");
+        putenv('DB_CONNECTION=pgsql');
         putenv("DB_URL={$externalUrl}");
         $_ENV['DB_CONNECTION'] = 'pgsql';
         $_ENV['DB_URL'] = $externalUrl;
@@ -36,24 +49,27 @@ if (getenv('VERCEL')) {
 
 require __DIR__ . '/../vendor/autoload.php';
 
-$app = require_once __DIR__ . '/../bootstrap/app.php';
+if (getenv('VERCEL') && getenv('DB_CONNECTION') === 'sqlite') {
+    try {
+        $pdo = new PDO('sqlite:/tmp/database.sqlite');
+        $res = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='users'");
+        if (! $res || ! $res->fetch()) {
+            $consoleApp = require __DIR__ . '/../bootstrap/app.php';
+            $consoleApp->useStoragePath('/tmp/storage');
+            $kernel = $consoleApp->make(Illuminate\Contracts\Console\Kernel::class);
+            $kernel->call('migrate', ['--force' => true]);
+            $kernel->call('db:seed', ['--force' => true]);
+            unset($consoleApp, $kernel);
+        }
+    } catch (Throwable $e) {
+        error_log('VERCEL_MIGRATE_ERR: ' . $e->getMessage());
+    }
+}
+
+$app = require __DIR__ . '/../bootstrap/app.php';
 
 if (getenv('VERCEL')) {
     $app->useStoragePath('/tmp/storage');
-
-    if (getenv('DB_CONNECTION') === 'sqlite') {
-        try {
-            $pdo = new PDO('sqlite:/tmp/database.sqlite');
-            $res = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='users'");
-            if (! $res || ! $res->fetch()) {
-                $kernel = $app->make(Illuminate\Contracts\Console\Kernel::class);
-                $kernel->call('migrate', ['--force' => true]);
-                $kernel->call('db:seed', ['--force' => true]);
-            }
-        } catch (Throwable $e) {
-            // Let Laravel handle if migration fails
-        }
-    }
 }
 
 $app->handleRequest(Illuminate\Http\Request::capture());
