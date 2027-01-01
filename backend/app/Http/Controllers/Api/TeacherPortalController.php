@@ -246,7 +246,7 @@ class TeacherPortalController extends Controller
 
         $leaves = LeaveRequest::with(['student.user', 'student.schoolClass', 'reviewer:id,name'])
             ->whereIn('student_id', $studentIds)
-            ->orderByRaw("FIELD(status, 'pending', 'approved', 'rejected')")
+            ->orderByRaw("CASE WHEN status = 'pending' THEN 1 WHEN status = 'approved' THEN 2 ELSE 3 END")
             ->orderByDesc('created_at')
             ->get();
 
